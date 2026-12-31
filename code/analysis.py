@@ -28,19 +28,25 @@ OUTCOMES = {  # column: (weight, title, unit)
     "unemployment": ("labor", "Unemployment", " pts")}
 
 
-def load():
-    p = pd.read_csv(HERE / "data" / "panel.csv", dtype={"field": str}).rename(columns={"pay": "typical_pay"})
-    p = p[p["exposure"].notna() & (p["workers"] > 0)].copy()
+def prepare(p, score="exposure"):
+    p = p.rename(columns={"pay": "typical_pay"})
+    p = p[p[score].notna() & (p["workers"] > 0)].copy()
+    p["score"] = p[score]
     p["labor"] = p["workers"] + p["unemployed"]
     p["size"] = p.groupby("occ")["workers"].transform("mean")
     p["jobs"] = np.log(p["workers"]) * 100
     p["pay"] = p["pay_total"] / p["pay_weight"].where(p["pay_weight"] > 0) * 100
     p["unemployment"] = p["unemployed"] / p["labor"] * 100
-    p["x"] = p["exposure"] / STEP
+    p["x"] = p[score] / STEP
     p["log_pay"] = np.log(p["typical_pay"])
     p["year"] = p["q"] // 4
     p["field_q"] = p["field"] + "|" + p["q"].astype(str)
     p["desk_q"] = p["field"].isin(DESK).astype(str) + "|" + p["q"].astype(str)
+    return p
+
+
+def load():
+    p = prepare(pd.read_csv(HERE / "data" / "panel.csv", dtype={"field": str}))
     return p[p["q"] >= quarter(2021, 1)], p[p["stable"]]  # long panel: codes unchanged since 2015
 
 
@@ -101,6 +107,32 @@ def checks(recent, long, y):
     t.loc["Placebo date, 2018"] = pd.Series(
         before_after(long[long["q"] < quarter(2020, 1)], y, start=quarter(2018, 1)))
     return t
+
+
+def other_scores():
+    """The main estimate with AI scores that do not depend on recent use, per standard deviation."""
+    everyone = pd.read_csv(HERE / "data" / "panel.csv", dtype={"field": str})
+    extra = pd.read_csv(HERE / "data" / "other_scores.csv")
+    rows = {}
+    for name, column in (("Anthropic, 2026", "exposure"), ("AIOE, 2021", "aioe_2021"), ("GPT exposure, 2023", "gpt_2023")):
+        d = prepare(everyone.merge(extra, on="occ"), column)
+        one = d.groupby("occ")[["score", "size"]].first()
+        mean = np.average(one["score"], weights=one["size"])
+        d["x"] = (d["score"] - mean) / np.sqrt(np.average((one["score"] - mean) ** 2, weights=one["size"]))
+        recent, early = d[d["q"] >= quarter(2021, 1)], d[d["stable"] & (d["q"] < quarter(2020, 1))]
+        for y in OUTCOMES:
+            for label, r in (("main", before_after(recent, y)), ("placebo 2018", before_after(early, y, quarter(2018, 1)))):
+                rows[name, y, label] = {k: r[k] for k in ("effect", "low", "high")}
+    return pd.DataFrame(rows).T
+
+
+def by_dose(d, y):
+    """Change after ChatGPT by level of AI score, against jobs with a score of zero."""
+    d, w = usable(d, y)
+    level = pd.cut(d["exposure"], [-1, 0, 10, 30, 100], labels=["0", "0 to 10", "10 to 30", "over 30"])
+    X = pd.DataFrame({k: (level == k) * (d["q"] >= CHATGPT) * 1.0 for k in level.cat.categories[1:]})
+    out = fit(d[y].to_numpy(), X, d[w], [d["occ"], d["q"]], d["occ"])
+    return pd.DataFrame({k: summary(*out, k) for k in X}).T[["effect", "low", "high"]]
 
 
 def shuffle_test(d, y, draws=1000, seed=1):
@@ -182,7 +214,7 @@ def chart_raw(tables):
     fig.legend([plt.Line2D([], [], color=c, lw=3) for c in (BLUE, SOFT)],
                ["Jobs that use AI a lot", "Other jobs"], ncol=2, frameon=False, loc="upper left",
                bbox_to_anchor=(.018, 1 - .98 / 5.9), fontsize=11.5)
-    finish(fig, "1_outcomes.png", "Jobs, pay and unemployment, before and after ChatGPT",
+    finish(fig, "2_outcomes.png", "Jobs, pay and unemployment, before and after ChatGPT",
            "Workers aged 22 to 64, in occupations whose survey code did not change in 2020 (62% of workers)")
 
 
@@ -200,7 +232,7 @@ def chart_years(tables):
         ax.yaxis.set_major_formatter(lambda v, _, u=unit: f"{v:+g}{u}" if abs(v) > 1e-9 else "0")
         ax.set_xticks([2015, 2018, 2022, 2026])
         ax.grid(axis="y", color="#eeeeee")
-    finish(fig, "2_by_year.png", "Difference between high and low AI jobs, by year",
+    finish(fig, "3_by_year.png", "Difference between high and low AI jobs, by year",
            f"Compared with the 2015 to 2022 average, for a job with an AI score {STEP} points higher.\n"
            "Bars are 95% confidence intervals. Dashed line: ChatGPT release")
 
@@ -222,7 +254,7 @@ def chart_checks(tables):
         ax.set_yticks(rows, t.index if i == 0 else [], fontsize=11.5, color=INK)
         ax.set_title(OUTCOMES[y][1], loc="left", fontsize=14, weight="bold", pad=12)
         ax.grid(axis="x", color="#eeeeee")
-    finish(fig, "3_checks.png", "Estimated effect under different specifications",
+    finish(fig, "4_checks.png", "Estimated effect under different specifications",
            f"Change after ChatGPT for a job with an AI score {STEP} points higher.\n"
            "Bars are 95% confidence intervals. Blue: interval excludes zero")
 
@@ -239,10 +271,14 @@ if __name__ == "__main__":
     main = pd.DataFrame({y: t.loc["Main estimate"] for y, t in tests.items()}).T
     main["p, Holm"] = holm(main["p"].to_numpy(float))
     main["p, permutation"] = [shuffle_test(recent, y) for y in OUTCOMES]
+    main["detectable, 80% power"] = 2.8 * main["se"]  # 1.96 + 0.84
     main["p, pre-trend"] = [p for _, p in yearly.values()]
     print(f"A job with an AI score {STEP} points higher, after ChatGPT\n{main.astype(float).round(3).to_string()}")
     for y in OUTCOMES:
         print(f"\n{y}\n{tests[y].astype(float).round(2).to_string()}\n{yearly[y][0].astype(float).round(2).to_string()}")
+    for y in OUTCOMES:
+        print(f"\n{y}, by level of AI score\n{by_dose(recent, y).astype(float).round(1).to_string()}")
+    print(f"\nOther AI scores, per standard deviation\n{other_scores().astype(float).round(2).to_string()}")
     for y, t in raw(long).items():
         print(f"\nraw {y}\n{t.round(1).T.to_string()}")
     pd.concat({f"{y}, {k}": t.rename(index=str) for y in OUTCOMES

@@ -18,3 +18,15 @@ Added after seeing results:
 - Holm adjustment for the three outcomes.
 - The pay cap. It was first fixed at the survey's old limit of $2,884.61, which hid more pay in high-paid jobs every year. It is now the 90th percentile of each year. This moved the main pay estimate from +0.1% to +0.5%.
 - The year-by-year chart is centered on the 2015 to 2022 average, not a single quarter.
+- Job finding and job loss, by education and by reason for unemployment. This part is descriptive.
+
+- Two other AI scores, one published before ChatGPT.
+- The size of change the main test can detect, and results by level of AI score.
+- Job ads by field. The two tests, whether ads fell more in fields that use AI more or employ more graduates, were set before estimating them.
+
+Tested and left out of the README because the result did not hold up:
+
+- Whether AI exposure changed job finding, job loss, switching occupation, or the same person's pay a year later. Job loss and switching also show up at the 2018 placebo date, and the pay result disappears without people whose pay changed by about half or more.
+- Whether states with more growth in graduates saw a larger drop in the degree advantage. The estimate is too imprecise to say.
+- Whether graduates are out of work for longer than six months more often. The change since 2022 is not significant.
+- Whether the pay gap between graduates and others narrowed. The adjusted trend is not significant.

@@ -17,9 +17,9 @@ MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 OUT = Path(__file__).resolve().parents[1] / "data" / "months"
 
 # (first, last) character of each field. The layout is the same from 2015 to 2026.
-FIELDS = {"month": (16, 17), "year": (18, 21), "wave": (63, 64), "age": (122, 123), "sex": (129, 130),
+FIELDS = {"month": (16, 17), "year": (18, 21), "age": (122, 123), "sex": (129, 130),
           "educ": (137, 138), "status": (180, 181), "earn": (527, 534), "earn_weight": (603, 612),
-          "weight": (846, 855), "occ": (860, 863)}
+          "weight": (846, 855), "occ": (860, 863), "why": (412, 413)}
 IDS = {"hh1": (1, 15), "hh2": (71, 75), "line": (147, 148)}
 
 
